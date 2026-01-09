@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>3D FPS - 2026 Fixed Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; }
+        #hud { position: absolute; top: 20px; left: 20px; color: #0f0; background: rgba(0,0,0,0.7); padding: 15px; border: 1px solid #0f0; pointer-events: none; z-index: 10; }
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 10px; height: 10px; border: 2px solid #0f0; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 10; }
+        #instructions { position: absolute; width: 100%; height: 100%; background: rgba(0,0,0,0.85); color: white; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; cursor: pointer; z-index: 20; }
+    </style>
+</head>
+<body>
+    <div id="instructions">
+        <h1 style="font-size: 3em;">CLICK ANYWHERE TO START</h1>
+        <p>W, A, S, D — Move | Mouse — Aim | Scroll — 20 Weapons</p>
+        <p style="color: #888;">(Esc to unlock mouse)</p>
+    </div>
+    <div id="hud">WEAPON: <span id="gunName">Weapon 1 (1/20)</span></div>
+    <div id="crosshair"></div>
+
+    <!-- 1. The Import Map (Required for 2026 browsers) -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "unpkg.com",
+                "three/addons/": "unpkg.com"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        // 2. SCENE SETUP
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050510);
+        scene.fog = new THREE.FogExp2(0x050510, 0.01);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // 3. GROUND WITH PROCEDURAL TEXTURE (Guaranteed to show)
+        const canvas = document.createElement('canvas');
+        canvas.width = 64; canvas.height = 64;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#111'; context.fillRect(0,0,64,64);
+        context.strokeStyle = '#0f0'; context.strokeRect(0,0,64,64);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(500, 500);
+
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(2000, 2000),
+            new THREE.MeshStandardMaterial({ map: texture })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        scene.add(ground);
+
+        const light = new THREE.PointLight(0xffffff, 1000, 100);
+        light.position.set(0, 10, 0);
+        scene.add(new THREE.AmbientLight(0x404040), light);
+
+        // 4. WEAPONS & HANDS
+        const weaponPivot = new THREE.Group();
+        camera.add(weaponPivot);
+        scene.add(camera);
+
+        let weapons = [];
+        for (let i = 0; i < 20; i++) {
+            const group = new THREE.Group();
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.8), new THREE.MeshStandardMaterial({color: 0xdbac82}));
+            arm.position.set(0.4, -0.4, -0.5);
+            const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 1.2), new THREE.MeshStandardMaterial({color: new THREE.Color().setHSL(i/20, 0.7, 0.5)}));
+            gun.position.set(0.4, -0.3, -1);
+            group.add(arm, gun);
+            group.visible = (i === 0);
+            weaponPivot.add(group);
+            weapons.push(group);
+        }
+
+        // 5. ENEMIES
+        const enemies = [];
+        for(let i=0; i<20; i++) {
+            const e = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1), new THREE.MeshStandardMaterial({color: 0xff0000}));
+            body.position.y = 1;
+            const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 0.2), new THREE.MeshStandardMaterial({color: 0x000}));
+            legL.position.set(-0.2, 0.4, 0);
+            const legR = legL.clone(); legR.position.x = 0.2;
+            e.add(body, legL, legR);
+            e.position.set(Math.random()*200-100, 0, Math.random()*200-100);
+            scene.add(e);
+            enemies.push({ mesh: e, legL, legR, offset: Math.random()*10 });
+        }
+
+        // 6. CONTROLS & ACTIVATION
+        const controls = new PointerLockControls(camera, document.body);
+        const overlay = document.getElementById('instructions');
+        
+        overlay.addEventListener('click', () => {
+            controls.lock(); // This triggers the browser's 3D mode
+        });
+
+        controls.addEventListener('lock', () => overlay.style.display = 'none');
+        controls.addEventListener('unlock', () => overlay.style.display = 'flex');
+
+        let currentGun = 0;
+        window.addEventListener('wheel', (e) => {
+            weapons[currentGun].visible = false;
+            currentGun = (currentGun + (e.deltaY > 0 ? 1 : -1) + 20) % 20;
+            weapons[currentGun].visible = true;
+            document.getElementById('gunName').innerText = `Weapon ${currentGun + 1} (2026 Prototype)`;
+        });
+
+        // 7. MOVEMENT LOGIC
+        const keys = { w: false, a: false, s: false, d: false };
+        const vel = new THREE.Vector3();
+        document.addEventListener('keydown', (e) => keys[e.key.toLowerCase()] = true);
+        document.addEventListener('keyup', (e) => keys[e.key.toLowerCase()] = false);
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (controls.isLocked) {
+                const delta = 0.016;
+                vel.x -= vel.x * 10 * delta;
+                vel.z -= vel.z * 10 * delta;
+                if(keys.w) vel.z -= 400 * delta; if(keys.s) vel.z += 400 * delta;
+                if(keys.a) vel.x -= 400 * delta; if(keys.d) vel.x += 400 * delta;
+                controls.moveRight(-vel.x * delta);
+                controls.moveForward(-vel.z * delta);
+
+                enemies.forEach(en => {
+                    const t = Date.now() * 0.006 + en.offset;
+                    en.legL.rotation.x = Math.sin(t) * 0.5;
+                    en.legR.rotation.x = -Math.sin(t) * 0.5;
+                    en.mesh.lookAt(camera.position.x, 0, camera.position.z);
+                    en.mesh.translateZ(0.05);
+                });
+                weaponPivot.position.y = Math.sin(Date.now() * 0.01) * 0.01;
+            }
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
